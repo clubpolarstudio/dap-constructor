@@ -1,0 +1,869 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DAP didáctico</title>
+<script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+<style>
+:root{
+  --a4w:1123px;
+  --a4h:794px;
+  --grid:#e5e7eb;
+  --panel:#ffffff;
+  --ink:#111827;
+  --blue:#0ea5e9;
+  --green:#d9f99d;
+  --head:#fde68a;
+  --line:#111;
+}
+*{box-sizing:border-box}
+body{
+  margin:0;
+  font-family:Arial,Helvetica,sans-serif;
+  background:#e5e7eb;
+  color:var(--ink);
+  overflow:hidden;
+}
+#app{
+  height:100vh;
+  display:grid;
+  grid-template-columns:250px minmax(0,1fr) 285px;
+  grid-template-rows:56px minmax(0,1fr);
+}
+.topbar{
+  grid-column:1/4;
+  grid-row:1;
+  display:flex;
+  align-items:center;
+  gap:8px;
+  padding:8px 12px;
+  background:#0f172a;
+  color:#fff;
+  white-space:nowrap;
+  overflow:auto;
+  scrollbar-width:thin;
+}
+.title{font-weight:900;margin-right:8px}
+button,select,input,textarea{
+  font:inherit;
+}
+button{
+  border:1px solid #cbd5e1;
+  background:#fff;
+  border-radius:8px;
+  padding:7px 10px;
+  cursor:pointer;
+}
+button:hover{background:#f8fafc}
+button.primary{background:#dbeafe;border-color:#93c5fd}
+button.danger{color:#b91c1c}
+.tabs{display:flex;gap:6px}
+.tab{height:34px;padding:0 12px}
+.tab.active{background:#93c5fd}
+.spacer{flex:1}
+.sidebar,.props{
+  background:#fff;
+  overflow:auto;
+  padding:12px;
+  box-shadow:inset 0 0 0 1px #e5e7eb;
+}
+.sidebar{grid-column:1;grid-row:2;border-right:1px solid #cbd5e1}
+.workspace{grid-column:2;grid-row:2}
+.props{grid-column:3;grid-row:2;border-left:1px solid #cbd5e1}
+body.left-closed #app{grid-template-columns:0 minmax(0,1fr) 285px}
+body.right-closed #app{grid-template-columns:250px minmax(0,1fr) 0}
+body.left-closed.right-closed #app{grid-template-columns:0 minmax(0,1fr) 0}
+body.left-closed .sidebar{visibility:hidden;pointer-events:none;padding:0;border:0;overflow:hidden}
+body.right-closed .props{visibility:hidden;pointer-events:none;padding:0;border:0;overflow:hidden}
+.workspace{
+  position:relative;
+  overflow:auto;
+  min-width:0;
+  background:#e5e7eb;
+  background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);
+  background-size:20px 20px;
+}
+.sheet-wrap{padding:28px;min-width:max-content;min-height:860px}
+.sheet{
+  position:relative;
+  width:var(--a4w);
+  height:var(--a4h);
+  margin:0 auto 36px;
+  background:#fff;
+  border:2px solid #111;
+  box-shadow:0 8px 24px rgba(0,0,0,.22);
+  overflow:hidden;
+}
+.sheet:before{
+  content:"";
+  position:absolute;
+  inset:0;
+  background-image:linear-gradient(rgba(0,0,0,.055) 1px,transparent 1px),linear-gradient(90deg,rgba(0,0,0,.055) 1px,transparent 1px);
+  background-size:20px 20px;
+  pointer-events:none;
+  z-index:1;
+}
+body.exporting .sheet:before{display:none}
+.sheet.hidden{display:none}
+.header{
+  position:absolute;
+  left:14px;
+  right:14px;
+  top:12px;
+  height:102px;
+  border:2px solid #111;
+  background:var(--head);
+  z-index:5;
+  display:grid;
+  grid-template-columns:1.05fr 1.2fr 1.2fr 1fr;
+  grid-template-rows:33px 27px 38px;
+}
+.h-title{
+  grid-column:1/5;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  border-bottom:2px solid #111;
+  font-size:20px;
+  font-weight:900;
+  letter-spacing:.2px;
+  text-align:center;
+}
+.h-sub{
+  grid-column:1/5;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  border-bottom:2px solid #111;
+  font-size:16px;
+  font-weight:900;
+}
+.hcell{
+  border-right:2px solid #111;
+  display:grid;
+  grid-template-rows:15px 1fr;
+  align-items:center;
+  padding:1px 6px;
+  overflow:hidden;
+}
+.hcell:last-child{border-right:0}
+.hcell label{font-size:10px;font-weight:900}
+.hcell input,.hcell select{
+  width:100%;
+  border:0;
+  background:transparent;
+  font-size:13px;
+  min-width:0;
+  height:20px;
+}
+.hcell input:focus,.hcell select:focus,.editable:focus{
+  outline:2px solid var(--blue);
+  background:#fff;
+}
+.body{
+  position:absolute;
+  left:14px;
+  right:14px;
+  top:128px;
+  bottom:82px;
+  z-index:3;
+}
+.table-wrap{position:relative;width:100%;height:100%}
+.dap-table{
+  width:100%;
+  height:100%;
+  border-collapse:collapse;
+  table-layout:fixed;
+  background:#fff6d6;
+  border:2px solid #111;
+}
+.dap-table th,.dap-table td{
+  border:1.5px solid #111;
+  padding:0;
+  vertical-align:middle;
+}
+.dap-table th{
+  background:#fde68a;
+  font-size:10px;
+  text-align:center;
+  height:24px;
+  font-weight:900;
+}
+.dap-table .numcol{width:30px}
+.dap-table .descCol{width:365px}
+.dap-table .qtyCol{width:58px}
+.dap-table .distCol{width:58px}
+.dap-table .timeCol{width:58px}
+.dap-table .symCol{width:42px}
+.dap-table .obsCol{width:190px}
+.rownum{
+  text-align:center;
+  font-size:11px;
+  background:#fff8dc;
+}
+.cell-input{
+  width:100%;
+  height:100%;
+  min-height:26px;
+  border:0;
+  background:transparent;
+  padding:4px 6px;
+  resize:none;
+  overflow:hidden;
+  font-size:11px;
+  line-height:1.15;
+  display:block;
+}
+.cell-input:focus{
+  outline:2px solid var(--blue);
+  background:#fff;
+  position:relative;
+  z-index:5;
+}
+.mark{
+  position:relative;
+  height:28px;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  cursor:pointer;
+  background:#fff9e7;
+}
+.mark:hover{background:#e0f2fe}
+.mark.selected{background:#dbeafe}
+.mark svg{
+  width:23px;
+  height:23px;
+  overflow:visible;
+}
+.mark .dot{
+  display:none;
+  width:7px;
+  height:7px;
+  border-radius:50%;
+  background:#0f766e;
+  border:1px solid #fff;
+  box-shadow:0 0 0 1px #0f766e;
+}
+.mark.selected .dot{display:block}
+.symbol-line{
+  position:absolute;
+  pointer-events:none;
+  z-index:20;
+  overflow:visible;
+}
+.symbol-line polyline{
+  fill:none;
+  stroke:#166534;
+  stroke-width:2.2;
+  marker-end:url(#lineArrow);
+}
+.summary{
+  position:absolute;
+  left:14px;
+  right:14px;
+  bottom:14px;
+  height:58px;
+  display:grid;
+  grid-template-columns:1.1fr 2fr;
+  gap:10px;
+  z-index:4;
+}
+.summary .box{
+  border:2px solid #111;
+  background:#fff6d6;
+  display:grid;
+  grid-template-columns:repeat(5,1fr);
+}
+.summary .box div{
+  border-right:1px solid #111;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  font-size:11px;
+  font-weight:800;
+  text-align:center;
+  padding:2px;
+}
+.summary .box div:last-child{border-right:0}
+.summary .totals{
+  border:2px solid #111;
+  background:#fff6d6;
+  display:grid;
+  grid-template-columns:repeat(7,1fr);
+}
+.summary .totals div{
+  border-right:1px solid #111;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  font-size:11px;
+  font-weight:800;
+  text-align:center;
+}
+.summary .totals div:last-child{border-right:0}
+h3{font-size:15px;margin:8px 0}
+.small{font-size:12px;color:#475569;line-height:1.35}
+.tool{
+  border:1px solid #cbd5e1;
+  background:#f8fafc;
+  border-radius:8px;
+  padding:8px;
+  margin:8px 0;
+}
+.legend-row{
+  display:grid;
+  grid-template-columns:42px 1fr;
+  gap:8px;
+  align-items:center;
+  margin:7px 0;
+  font-size:13px;
+}
+.legend-row svg{width:30px;height:30px}
+.group{
+  border:1px solid #e2e8f0;
+  background:#f8fafc;
+  border-radius:9px;
+  padding:10px;
+  margin:10px 0;
+}
+.row{margin:8px 0}
+.row label{display:block;font-size:12px;color:#334155;margin-bottom:4px}
+.row input,.row select,.row textarea{
+  width:100%;
+  border:1px solid #cbd5e1;
+  border-radius:7px;
+  padding:7px 8px;
+  background:#fff;
+}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.btn-row{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.overlay-tip{
+  position:absolute;
+  background:#fff7ed;
+  border:1px solid #fdba74;
+  padding:7px 9px;
+  border-radius:8px;
+  font-size:12px;
+  max-width:210px;
+  z-index:40;
+  box-shadow:0 3px 10px #0002;
+}
+.overlay-tip.hidden{display:none}
+.resize-handle{
+  position:absolute;
+  right:4px;
+  bottom:4px;
+  width:12px;
+  height:12px;
+  border-radius:3px;
+  background:#f97316;
+  border:2px solid #fff;
+  box-shadow:0 1px 4px #0005;
+  cursor:nwse-resize;
+  z-index:30;
+}
+body.exporting .resize-handle, body.exporting .overlay-tip{display:none}
+@media print{
+  body{overflow:visible;background:white}
+  #app{display:block}
+  .topbar,.sidebar,.props{display:none}
+  .workspace{overflow:visible;background:white;background-image:none}
+  .sheet-wrap{padding:0;min-width:0}
+  .sheet{box-shadow:none;margin:0;page-break-after:always}
+  .sheet:before{display:none}
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="topbar">
+    <span class="title">DAP didáctico</span>
+    <button id="toggleLeft">Ocultar simbología</button>
+    <button id="toggleRight">Ocultar propiedades</button>
+    <div class="tabs" id="tabs"></div>
+    <button id="addPage">+ Hoja</button>
+    <button id="dupPage">Duplicar</button>
+    <button id="delPage" class="danger">Eliminar hoja</button>
+    <span class="spacer"></span>
+    <button id="clearRows">Limpiar filas</button>
+    <button id="saveJson">Guardar JSON</button>
+    <label><button>Abrir JSON</button><input id="openJson" type="file" accept=".json" hidden></label>
+    <button id="png">Descargar hoja PNG</button>
+    <button id="zip">Descargar todas ZIP</button>
+  </div>
+
+  <aside class="sidebar">
+    <h3>Simbología DAP</h3>
+    <p class="small">Marca una sola actividad por fila. La línea verde une los símbolos marcados para mostrar el recorrido del proceso.</p>
+    <div class="tool">
+      <div class="legend-row"><svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="10" fill="none" stroke="#111" stroke-width="3"/></svg><span>Operación</span></div>
+      <div class="legend-row"><svg viewBox="0 0 42 28"><path d="M3 14 H28 L28 7 L39 14 L28 21 L28 14" fill="#e5e7eb" stroke="#111" stroke-width="2"/></svg><span>Transporte</span></div>
+      <div class="legend-row"><svg viewBox="0 0 32 32"><rect x="7" y="7" width="18" height="18" fill="none" stroke="#111" stroke-width="3"/></svg><span>Inspección</span></div>
+      <div class="legend-row"><svg viewBox="0 0 32 32"><path d="M8 7 H17 A9 9 0 0 1 17 25 H8 Z" fill="none" stroke="#111" stroke-width="3"/></svg><span>Demora / espera</span></div>
+      <div class="legend-row"><svg viewBox="0 0 32 32"><path d="M7 8 L25 8 L16 25 Z" fill="none" stroke="#111" stroke-width="3"/></svg><span>Almacenamiento</span></div>
+    </div>
+
+    <h3>Uso en clase</h3>
+    <p class="small">1. Completa la ficha superior.<br>2. Escribe cada actividad del proceso en orden.<br>3. Marca el símbolo que corresponda.<br>4. Revisa el resumen automático.<br>5. Descarga la hoja como imagen.</p>
+
+    <div class="group">
+      <button id="exampleBtn">Cargar ejemplo simple</button>
+      <p class="small">El ejemplo se puede borrar o modificar. Sirve para explicar el flujo paso a paso.</p>
+    </div>
+  </aside>
+
+  <main class="workspace" id="workspace">
+    <div class="sheet-wrap" id="sheetWrap"></div>
+  </main>
+
+  <aside class="props">
+    <h3>Ficha del DAP</h3>
+    <div class="group">
+      <div class="row"><label>Título</label><input id="hTitle"></div>
+      <div class="row"><label>Diagrama N°</label><input id="hNum"></div>
+      <div class="row"><label>Hoja</label><input id="hPage"></div>
+      <div class="row"><label>Objeto / proceso</label><textarea id="hObject" rows="2"></textarea></div>
+      <div class="row"><label>Actividad</label><input id="hActivity"></div>
+      <div class="row"><label>Método</label><select id="hMethod"><option>Actual</option><option>Propuesto</option></select></div>
+      <div class="row"><label>Tipo</label><select id="hType"><option>Material</option><option>Operario</option><option>Equipo</option></select></div>
+      <div class="row"><label>Lugar</label><input id="hPlace"></div>
+      <div class="row"><label>Preparado por</label><input id="hAuthor"></div>
+      <div class="row"><label>Fecha</label><input id="hDate"></div>
+    </div>
+
+    <h3>Filas</h3>
+    <div class="group">
+      <div class="two">
+        <button id="addRow">+ Fila</button>
+        <button id="removeRow" class="danger">Quitar última</button>
+      </div>
+      <div class="row"><label>Número de filas</label><input id="rowCount" type="number" min="3" max="40" value="16"></div>
+      <button id="applyRows">Aplicar filas</button>
+      <p class="small">La numeración se actualiza automáticamente al agregar, quitar o limpiar filas.</p>
+    </div>
+
+    <h3>Diseño</h3>
+    <div class="group">
+      <div class="row"><label>Color encabezado</label><input id="headColor" type="color" value="#fde68a"></div>
+      <div class="row"><label>Color tabla</label><input id="tableColor" type="color" value="#fff6d6"></div>
+      <div class="row"><label>Tamaño de texto de filas</label><input id="fontSize" type="range" min="9" max="16" value="11"></div>
+    </div>
+
+    <h3>Resumen automático</h3>
+    <div class="group small" id="summaryText"></div>
+  </aside>
+</div>
+
+<script>
+const SYMBOLS = ['op','trans','insp','delay','store'];
+const HEADS = {
+  title:'DIAGRAMA DE ANÁLISIS DEL PROCESO DAP',
+  num:'1',
+  page:'1 de 1',
+  object:'Identificar fallas en el proceso',
+  activity:'Actividad analizada',
+  method:'Actual',
+  type:'Material',
+  place:'Lugar de análisis',
+  author:'Nombre del alumno',
+  date:new Date().toLocaleDateString('es-PE')
+};
+let pages = [];
+let active = 0;
+let drag = null;
+
+const els = {
+  tabs:gid('tabs'),
+  wrap:gid('sheetWrap'),
+  workspace:gid('workspace')
+};
+function gid(id){return document.getElementById(id)}
+function uid(){return Math.random().toString(36).slice(2,10)}
+function esc(s){return String(s??'').replace(/[&<>"]/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]))}
+function defRow(i){return {id:uid(),n:i+1,desc:'',qty:'',dist:'',time:'',sym:'',obs:''}}
+function defPage(){
+  return {
+    header:{...HEADS},
+    rows:Array.from({length:16},(_,i)=>defRow(i)),
+    colors:{head:'#fde68a',table:'#fff6d6'},
+    fontSize:11
+  }
+}
+function cur(){return pages[active]}
+
+function init(){
+  pages=[defPage()];
+  renderAll();
+  bind();
+  refreshPanelButtons();
+}
+function refreshPanelButtons(){
+  gid('toggleLeft').textContent=document.body.classList.contains('left-closed')?'Mostrar simbología':'Ocultar simbología';
+  gid('toggleRight').textContent=document.body.classList.contains('right-closed')?'Mostrar propiedades':'Ocultar propiedades';
+}
+function togglePanel(side){
+  if(side==='left') document.body.classList.toggle('left-closed');
+  else document.body.classList.toggle('right-closed');
+  refreshPanelButtons();
+  setTimeout(()=>drawSymbolLine(active),60);
+}
+function bind(){
+  gid('addPage').onclick=()=>{pages.push(defPage());active=pages.length-1;syncPages();renderAll()}
+  gid('dupPage').onclick=()=>{pages.push(JSON.parse(JSON.stringify(cur())));active=pages.length-1;syncPages();renderAll()}
+  gid('delPage').onclick=()=>{if(pages.length>1){pages.splice(active,1);active=Math.max(0,active-1);syncPages();renderAll()}}
+  gid('toggleLeft').onclick=()=>togglePanel('left')
+  gid('toggleRight').onclick=()=>togglePanel('right')
+  gid('clearRows').onclick=()=>{if(confirm('¿Limpiar todas las filas de esta hoja?')){cur().rows=cur().rows.map((_,i)=>defRow(i));renumberRows(cur());renderAll()}}
+  gid('addRow').onclick=()=>{cur().rows.push(defRow(cur().rows.length));renumberRows(cur());renderAll()}
+  gid('removeRow').onclick=()=>{if(cur().rows.length>3){cur().rows.pop();renumberRows(cur());renderAll()}}
+  gid('applyRows').onclick=()=>applyRowCount()
+  gid('saveJson').onclick=saveJson
+  gid('openJson').onchange=openJson
+  gid('png').onclick=()=>downloadPng(active)
+  gid('zip').onclick=downloadAll
+  gid('exampleBtn').onclick=loadExample
+  ;['hTitle','hNum','hPage','hObject','hActivity','hMethod','hType','hPlace','hAuthor','hDate'].forEach(id=>{
+    gid(id).oninput=()=>{saveHeaderFromPanel();renderAll(false)}
+  })
+  gid('headColor').oninput=e=>{cur().colors.head=e.target.value;renderAll(false)}
+  gid('tableColor').oninput=e=>{cur().colors.table=e.target.value;renderAll(false)}
+  gid('fontSize').oninput=e=>{cur().fontSize=+e.target.value;renderAll(false)}
+  document.addEventListener('mousemove',onMove);
+  document.addEventListener('mouseup',()=>drag=null);
+}
+function syncPages(){
+  pages.forEach((p,i)=>p.header.page=(i+1)+' de '+pages.length);
+}
+function renderAll(rebuild=true){
+  renderTabs();
+  if(rebuild){
+    els.wrap.innerHTML='';
+    pages.forEach((_,i)=>renderPageShell(i));
+  }else{
+    renderPageShell(active,true);
+  }
+  loadPanel();
+  updateSummaryText();
+}
+function renderTabs(){
+  els.tabs.innerHTML='';
+  pages.forEach((_,i)=>{
+    const b=document.createElement('button');
+    b.className='tab'+(i===active?' active':'');
+    b.textContent='Hoja '+(i+1);
+    b.onclick=()=>{active=i;renderAll()};
+    els.tabs.appendChild(b);
+  })
+}
+function symbolSvg(sym){
+  if(sym==='op') return '<svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="10" fill="none" stroke="#111" stroke-width="3"/></svg>';
+  if(sym==='trans') return '<svg viewBox="0 0 42 28"><path d="M3 14 H28 L28 7 L39 14 L28 21 L28 14" fill="#e5e7eb" stroke="#111" stroke-width="2.2"/></svg>';
+  if(sym==='insp') return '<svg viewBox="0 0 32 32"><rect x="7" y="7" width="18" height="18" fill="none" stroke="#111" stroke-width="3"/></svg>';
+  if(sym==='delay') return '<svg viewBox="0 0 32 32"><path d="M8 7 H17 A9 9 0 0 1 17 25 H8 Z" fill="none" stroke="#111" stroke-width="3"/></svg>';
+  if(sym==='store') return '<svg viewBox="0 0 32 32"><path d="M7 8 L25 8 L16 25 Z" fill="none" stroke="#111" stroke-width="3"/></svg>';
+  return '';
+}
+function renderPageShell(i,replace=false){
+  const p=pages[i];
+  let sheet=gid('sheet'+i);
+  if(replace && sheet) sheet.remove();
+  sheet=document.createElement('div');
+  sheet.className='sheet '+(i===active?'':'hidden');
+  sheet.id='sheet'+i;
+  sheet.innerHTML=`
+    <div class="header" style="background:${p.colors.head}">
+      <div class="h-title">${esc(p.header.title)}</div>
+      <div class="h-sub">CUERPO DEL DIAGRAMA</div>
+      <div class="hcell"><label>Diagrama N°</label><input data-h="num" value="${esc(p.header.num)}"></div>
+      <div class="hcell"><label>Objeto / proceso</label><input data-h="object" value="${esc(p.header.object)}"></div>
+      <div class="hcell"><label>Método</label><select data-h="method"><option ${p.header.method==='Actual'?'selected':''}>Actual</option><option ${p.header.method==='Propuesto'?'selected':''}>Propuesto</option></select></div>
+      <div class="hcell"><label>Tipo</label><select data-h="type"><option ${p.header.type==='Material'?'selected':''}>Material</option><option ${p.header.type==='Operario'?'selected':''}>Operario</option><option ${p.header.type==='Equipo'?'selected':''}>Equipo</option></select></div>
+    </div>
+    <div class="body">
+      <div class="table-wrap">
+        <svg class="symbol-line" id="line${i}"></svg>
+        ${tableHtml(p,i)}
+      </div>
+    </div>
+    <div class="summary">${summaryHtml(p)}</div>
+    <div class="overlay-tip hidden" id="tip${i}"></div>
+    <div class="resize-handle" title="La hoja mantiene tamaño A4 horizontal"></div>
+  `;
+  if(i===0 || !replace) els.wrap.appendChild(sheet); else {
+    const old=gid('sheet'+i);
+    if(old) old.replaceWith(sheet); else els.wrap.appendChild(sheet);
+  }
+  if(replace && !gid('sheet'+i)) els.wrap.appendChild(sheet);
+  sheet.querySelectorAll('[data-h]').forEach(el=>{
+    el.oninput=()=>{p.header[el.dataset.h]=el.value;loadPanel()};
+  });
+  sheet.querySelectorAll('.cell-input').forEach(el=>{
+    el.oninput=()=>autoGrowAndSave(el,p);
+    autoGrow(el);
+  });
+  sheet.querySelectorAll('.mark').forEach(m=>{
+    m.onclick=()=>markSymbol(i,+m.dataset.row,m.dataset.sym);
+    m.onmouseenter=e=>showTip(i,e,m.dataset.sym);
+    m.onmouseleave=()=>hideTip(i);
+  });
+  setTimeout(()=>drawSymbolLine(i),0);
+}
+function tableHtml(p,i){
+  const rows=p.rows.map((r,idx)=>`
+    <tr data-row="${idx}">
+      <td class="rownum">${r.n||idx+1}</td>
+      <td><textarea class="cell-input" style="font-size:${p.fontSize}px" data-row="${idx}" data-k="desc">${esc(r.desc)}</textarea></td>
+      <td><input class="cell-input" style="font-size:${p.fontSize}px" data-row="${idx}" data-k="qty" value="${esc(r.qty)}"></td>
+      <td><input class="cell-input" style="font-size:${p.fontSize}px" data-row="${idx}" data-k="dist" value="${esc(r.dist)}"></td>
+      <td><input class="cell-input" style="font-size:${p.fontSize}px" data-row="${idx}" data-k="time" value="${esc(r.time)}"></td>
+      ${SYMBOLS.map(s=>`<td><div class="mark ${r.sym===s?'selected':''}" data-row="${idx}" data-sym="${s}">${r.sym===s?'<span class="dot"></span>':symbolSvg(s)}</div></td>`).join('')}
+      <td><textarea class="cell-input" style="font-size:${p.fontSize}px" data-row="${idx}" data-k="obs">${esc(r.obs)}</textarea></td>
+    </tr>`).join('');
+  return `<table class="dap-table" id="table${i}" style="background:${p.colors.table}">
+    <colgroup>
+      <col class="numcol"><col class="descCol"><col class="qtyCol"><col class="distCol"><col class="timeCol">
+      <col class="symCol"><col class="symCol"><col class="symCol"><col class="symCol"><col class="symCol"><col class="obsCol">
+    </colgroup>
+    <thead>
+      <tr>
+        <th rowspan="2">N°</th>
+        <th rowspan="2">DESCRIPCIÓN</th>
+        <th rowspan="2">C<br><small>(kg/u)</small></th>
+        <th rowspan="2">D<br><small>(m)</small></th>
+        <th rowspan="2">T<br><small>(min)</small></th>
+        <th colspan="5">SÍMBOLO</th>
+        <th rowspan="2">OBSERVACIONES</th>
+      </tr>
+      <tr>
+        ${SYMBOLS.map(s=>`<th>${symbolSvg(s)}</th>`).join('')}
+      </tr>
+    </thead>
+    <tbody>${rows}</tbody>
+  </table>`;
+}
+function summaryHtml(p){
+  const s=summary(p);
+  return `<div class="box">
+    <div>Operación<br>${s.op}</div>
+    <div>Transporte<br>${s.trans}</div>
+    <div>Inspección<br>${s.insp}</div>
+    <div>Demora<br>${s.delay}</div>
+    <div>Almacén<br>${s.store}</div>
+  </div>
+  <div class="totals">
+    <div><b>RESUMEN</b></div>
+    <div>Distancia<br>${s.dist}</div>
+    <div>Tiempo<br>${s.time}</div>
+    <div>Actual<br>${p.header.method==='Actual'?'✓':''}</div>
+    <div>Propuesto<br>${p.header.method==='Propuesto'?'✓':''}</div>
+    <div>${p.header.type}</div>
+    <div>Hoja ${active+1}</div>
+  </div>`;
+}
+function markSymbol(pageIdx,rowIdx,sym){
+  const p=pages[pageIdx];
+  p.rows[rowIdx].sym = p.rows[rowIdx].sym===sym ? '' : sym;
+  renderAll();
+}
+function autoGrowAndSave(el,p){
+  const r=p.rows[+el.dataset.row];
+  r[el.dataset.k]=el.value;
+  autoGrow(el);
+  drawSymbolLine(active);
+  updateSummaryText();
+}
+function autoGrow(el){
+  if(el.tagName!=='TEXTAREA')return;
+  el.style.height='26px';
+  el.style.height=Math.min(82,Math.max(26,el.scrollHeight))+'px';
+}
+function markedCenters(pageIdx){
+  const sheet=gid('sheet'+pageIdx);
+  const wrap=sheet?.querySelector('.table-wrap');
+  if(!sheet||!wrap)return [];
+  const wr=wrap.getBoundingClientRect();
+  const p=pages[pageIdx];
+  const pts=[];
+  p.rows.forEach((r,idx)=>{
+    if(!r.sym)return;
+    const m=sheet.querySelector(`.mark[data-row="${idx}"][data-sym="${r.sym}"]`);
+    if(!m)return;
+    const mr=m.getBoundingClientRect();
+    pts.push({x:mr.left-wr.left+mr.width/2,y:mr.top-wr.top+mr.height/2});
+  });
+  return pts;
+}
+function drawSymbolLine(pageIdx){
+  const svg=gid('line'+pageIdx);
+  const table=gid('table'+pageIdx);
+  if(!svg||!table)return;
+  const wrap=svg.parentElement;
+  svg.setAttribute('width',wrap.clientWidth);
+  svg.setAttribute('height',wrap.clientHeight);
+  const pts=markedCenters(pageIdx);
+  svg.innerHTML='<defs><marker id="lineArrow" markerWidth="8" markerHeight="8" refX="7" refY="3.5" orient="auto"><path d="M0,0 L0,7 L7,3.5 z" fill="#166534"/></marker></defs>';
+  if(pts.length<2)return;
+  const points=pts.map(p=>`${p.x},${p.y}`).join(' ');
+  const pl=document.createElementNS('http://www.w3.org/2000/svg','polyline');
+  pl.setAttribute('points',points);
+  svg.appendChild(pl);
+}
+function summary(p){
+  const counts={op:0,trans:0,insp:0,delay:0,store:0};
+  let dist=0,time=0;
+  p.rows.forEach(r=>{
+    if(r.sym) counts[r.sym]++;
+    const d=parseFloat(String(r.dist).replace(',','.'));
+    const t=parseFloat(String(r.time).replace(',','.'));
+    if(!isNaN(d))dist+=d;
+    if(!isNaN(t))time+=t;
+  });
+  return {...counts,dist:dist?round(dist):'',time:time?round(time):''};
+}
+function round(n){return Math.round(n*100)/100}
+function updateSummaryText(){
+  const s=summary(cur());
+  gid('summaryText').innerHTML=`Operaciones: <b>${s.op}</b><br>Transportes: <b>${s.trans}</b><br>Inspecciones: <b>${s.insp}</b><br>Demoras: <b>${s.delay}</b><br>Almacenamientos: <b>${s.store}</b><br>Distancia total: <b>${s.dist||0}</b><br>Tiempo total: <b>${s.time||0}</b>`;
+}
+function showTip(i,e,sym){
+  const map={
+    op:'Operación: se produce o efectúa algo.',
+    trans:'Transporte: se cambia de lugar o se mueve.',
+    insp:'Inspección: se verifica calidad o cantidad.',
+    delay:'Demora: se retrasa o espera el paso siguiente.',
+    store:'Almacenamiento: se guarda o protege.'
+  };
+  const tip=gid('tip'+i);
+  const sheet=gid('sheet'+i);
+  const sr=sheet.getBoundingClientRect();
+  tip.textContent=map[sym];
+  tip.style.left=(e.clientX-sr.left+12)+'px';
+  tip.style.top=(e.clientY-sr.top+12)+'px';
+  tip.classList.remove('hidden');
+}
+function hideTip(i){gid('tip'+i)?.classList.add('hidden')}
+function loadPanel(){
+  const h=cur().header;
+  gid('hTitle').value=h.title;
+  gid('hNum').value=h.num;
+  gid('hPage').value=h.page;
+  gid('hObject').value=h.object;
+  gid('hActivity').value=h.activity;
+  gid('hMethod').value=h.method;
+  gid('hType').value=h.type;
+  gid('hPlace').value=h.place;
+  gid('hAuthor').value=h.author;
+  gid('hDate').value=h.date;
+  gid('rowCount').value=cur().rows.length;
+  gid('headColor').value=cur().colors.head;
+  gid('tableColor').value=cur().colors.table;
+  gid('fontSize').value=cur().fontSize;
+}
+function saveHeaderFromPanel(){
+  const h=cur().header;
+  h.title=gid('hTitle').value;
+  h.num=gid('hNum').value;
+  h.page=gid('hPage').value;
+  h.object=gid('hObject').value;
+  h.activity=gid('hActivity').value;
+  h.method=gid('hMethod').value;
+  h.type=gid('hType').value;
+  h.place=gid('hPlace').value;
+  h.author=gid('hAuthor').value;
+  h.date=gid('hDate').value;
+}
+function applyRowCount(){
+  const n=Math.max(3,Math.min(40,+gid('rowCount').value||16));
+  const p=cur();
+  while(p.rows.length<n)p.rows.push(defRow(p.rows.length));
+  while(p.rows.length>n)p.rows.pop();
+  renumberRows(p);
+  renderAll();
+}
+function renumberRows(page){
+  page.rows.forEach((r,i)=>r.n=i+1);
+}
+function saveJson(){
+  const blob=new Blob([JSON.stringify({pages},null,2)],{type:'application/json'});
+  dl(blob,'dap_didactico.json');
+}
+function openJson(e){
+  const f=e.target.files[0];
+  if(!f)return;
+  const r=new FileReader();
+  r.onload=()=>{
+    try{
+      const data=JSON.parse(r.result);
+      pages=data.pages||[data];
+      active=0;
+      syncPages();
+      renderAll();
+    }catch(err){alert('JSON no válido')}
+  };
+  r.readAsText(f);
+}
+function dl(blob,name){
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);
+  a.download=name;
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),800);
+}
+async function downloadPng(i){
+  document.body.classList.add('exporting');
+  const el=gid('sheet'+i);
+  const was=el.classList.contains('hidden');
+  el.classList.remove('hidden');
+  await new Promise(r=>setTimeout(r,80));
+  const canvas=await html2canvas(el,{backgroundColor:'#ffffff',scale:2,useCORS:true});
+  canvas.toBlob(b=>dl(b,'dap_hoja_'+(i+1)+'.png'));
+  if(was)el.classList.add('hidden');
+  document.body.classList.remove('exporting');
+}
+async function downloadAll(){
+  document.body.classList.add('exporting');
+  const zip=new JSZip();
+  for(let i=0;i<pages.length;i++){
+    const el=gid('sheet'+i);
+    const was=el.classList.contains('hidden');
+    el.classList.remove('hidden');
+    await new Promise(r=>setTimeout(r,60));
+    const canvas=await html2canvas(el,{backgroundColor:'#ffffff',scale:2,useCORS:true});
+    const blob=await new Promise(res=>canvas.toBlob(res));
+    zip.file('dap_hoja_'+(i+1)+'.png',blob);
+    if(was)el.classList.add('hidden');
+  }
+  document.body.classList.remove('exporting');
+  const blob=await zip.generateAsync({type:'blob'});
+  dl(blob,'dap_todas_las_hojas.zip');
+}
+function loadExample(){
+  const p=cur();
+  p.header={...p.header,title:'DIAGRAMA DE ANÁLISIS DEL PROCESO DAP',object:'Reciclado de material',activity:'Reciclado del PE80',method:'Actual',type:'Material',place:'Fábrica',author:'Profesor / alumno'};
+  const data=[
+    ['Recepción y almacenamiento de productos a reciclar','400','','NO','store','Manual'],
+    ['Escogido de material a reciclar','400','','30','insp','Manual'],
+    ['Lavado de material a reciclar','400','','40','op','Máquina'],
+    ['Secado de material a reciclar','400','','60','op','Máquina'],
+    ['Traslado de material a reciclar','400','35','4','trans','Manual'],
+    ['Inspección del material reciclado','400','','10','insp','Visual'],
+    ['Picado del material a reciclar','400','','15','op','Máquina de picado'],
+    ['Espera hasta obtener cantidad determinada','','','15','delay','En proceso'],
+    ['Transporte a aglutinadora','400','','1','trans','Manual'],
+    ['Aglutinado del material picado','400','','20','op','Máquina'],
+    ['Almacenaje de material','400','','5','store','Manual']
+  ];
+  p.rows=Array.from({length:16},(_,i)=>{
+    const d=data[i]||['','','','','',''];
+    return {id:uid(),n:i+1,desc:d[0],qty:d[1],dist:d[2],time:d[3],sym:d[4],obs:d[5]};
+  });
+  renderAll();
+}
+function onMove(){drawSymbolLine(active)}
+init();
+</script>
+</body>
+</html>
